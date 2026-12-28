@@ -1,0 +1,13 @@
+name: probe
+on: workflow_dispatch
+permissions: {contents: read}
+jobs:
+  probe:
+    runs-on: zipline
+    timeout-minutes: 5
+    steps:
+      - run: |
+          nproc; free -h | sed -n 2p; df -h / | tail -1; uname -m; . /etc/os-release; echo "$PRETTY_NAME"; grep -m1 'model name' /proc/cpuinfo
+          docker --version; java -version 2>&1 | head -1; ls /usr/local/lib/android/sdk 2>/dev/null | head; ls -l /dev/kvm 2>&1
+          s=$(date +%s%N); for i in $(seq $(nproc)); do (head -c 1500000000 /dev/zero | sha256sum >/dev/null) & done; wait; echo "hash $(( ($(date +%s%N)-s)/1000000 )) ms"
+          curl -s -o /dev/null -w 'down %{speed_download} B/s\n' https://speed.cloudflare.com/__down?bytes=200000000
