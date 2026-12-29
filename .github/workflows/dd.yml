@@ -69,7 +69,7 @@ jobs:
               try: v=json.loads(r['result']['content'][0]['text'])['viewport']['view_id']
               except Exception: bad.append(brief(r)); continue
               k=len(hits()); t=time.time()
-              r=call('desktop_act',{'request_id':str(i+1),'coordinates':{'view_normalized':v},'action':{'click':{'target':{'point':{'x':.25,'y':.4}},'button':'left','count':1}},'post_action':'client_managed'})
+              r=call('desktop_act',{'request_id':str(i+1),'coordinates':{'view_normalized':v},'action':{'click':{'target':{'point':{'x':.08+.03*i,'y':.2+.03*i}},'button':'left','count':1}},'post_action':'client_managed'})
               d=time.time()-t; h=waithit(k)
               if h: k1.append(h-t); k2.append(d)
               else: bad.append(brief(r))
