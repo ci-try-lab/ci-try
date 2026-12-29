@@ -1,0 +1,83 @@
+name: dd
+on: workflow_dispatch
+permissions: {}
+jobs:
+  t:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 8
+    steps:
+      - run: |
+          sudo apt-get -qq update; sudo apt-get -qq install -y xvfb openbox xdotool scrot python3-tk at-spi2-core dbus-x11 libpipewire-0.3-0t64 libgtk-3-0t64 libxdo3 >/dev/null 2>&1
+          B=https://github.com/lymvista/DeskDive/releases/download/v0.5.2
+          F=deskdive-aarch64-unknown-linux-gnu.tar.gz
+          mkdir d; cd d; curl -fsSLO $B/$F; curl -fsSLO $B/SHA256SUMS
+          grep $F SHA256SUMS | sha256sum -c - || exit 1
+          sha256sum $F; tar xzf $F; find . -name deskdive -type f | head -1 | xargs -I{} cp {} ../deskdive; cd ..
+          chmod +x deskdive; ldd ./deskdive | grep "not found" || true
+      - run: |
+          cat > app.py <<'P'
+          import tkinter as tk, time
+          r=tk.Tk(); r.geometry('800x600+0+0'); r.title('target')
+          n=[0]
+          def hit(e):
+              n[0]+=1; open('hits','a').write('%f\n'%time.time()); b.config(text='hits %d'%n[0], bg='#%02x40a0'%(n[0]*37%256))
+          b=tk.Label(r,text='press',font=('Sans',40),bg='#4040a0'); b.pack(fill='both',expand=True); b.bind('<Button-1>',hit)
+          r.mainloop()
+          P
+          cat > t.py <<'P'
+          import json,subprocess,time,threading,queue,statistics as s,os
+          open('hits','w').close()
+          app=subprocess.Popen(['python3','app.py']); time.sleep(3)
+          def hits(): return [float(x) for x in open('hits').read().split()]
+          def waithit(k,t=4):
+              e=time.time()+t
+              while time.time()<e:
+                  h=hits()
+                  if len(h)>k: return h[k]
+                  time.sleep(.002)
+          def show(n,v): print('%-34s n=%d median=%.1f ms max=%.1f ms'%(n,len(v),s.median(v)*1e3,max(v)*1e3) if v else n+' none',flush=True)
+          a=[];c=[]
+          for i in range(15):
+              t=time.time(); subprocess.run(['scrot','-o','x.jpg']); a.append(time.time()-t)
+              k=len(hits()); t=time.time(); subprocess.run(['xdotool','mousemove','300','300','click','1']); h=waithit(k); h and c.append(h-t)
+          show('plain screenshot (scrot)',a); show('plain click (xdotool) to effect',c)
+          p=subprocess.Popen(['./deskdive','mcp'],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=open('err','w'),text=True,bufsize=1)
+          q=queue.Queue(); threading.Thread(target=lambda:[q.put(l) for l in p.stdout],daemon=True).start()
+          n=[0]
+          def rpc(m,pr,t=15):
+              n[0]+=1; i=n[0]; p.stdin.write(json.dumps({'jsonrpc':'2.0','id':i,'method':m,'params':pr})+'\n'); p.stdin.flush()
+              e=time.time()+t
+              while time.time()<e:
+                  try: r=json.loads(q.get(timeout=.5))
+                  except queue.Empty: continue
+                  if r.get('id')==i: return r
+              return {'timeout':m}
+          def brief(r):
+              r=json.loads(json.dumps(r))
+              for x in (r.get('result') or {}).get('content',[]):
+                  if 'data' in x: x['data']='<%d>'%len(x['data'])
+              return json.dumps(r)[:1500]
+          print(brief(rpc('initialize',{'protocolVersion':'2025-06-18','capabilities':{},'clientInfo':{'name':'t','version':'1'}}))[:500])
+          p.stdin.write('{"jsonrpc":"2.0","method":"notifications/initialized"}\n')
+          print([t['name'] for t in rpc('tools/list',{}).get('result',{}).get('tools',[])])
+          call=lambda nm,ar:rpc('tools/call',{'name':nm,'arguments':ar})
+          print('STATUS',brief(call('session_status',{})))
+          print('OBS',brief(call('desktop_observe',{})))
+          o=[];sem=[];k1=[];k2=[];bad=[]
+          for i in range(15):
+              t=time.time(); r=call('desktop_observe',{}); o.append(time.time()-t)
+              try: v=json.loads(r['result']['content'][0]['text'])['viewport']['view_id']
+              except Exception: bad.append(brief(r)); continue
+              k=len(hits()); t=time.time()
+              r=call('desktop_act',{'request_id':str(i+1),'coordinates':{'view_normalized':v},'action':{'click':{'target':{'point':{'x':.25,'y':.4}},'button':'left','count':1}},'post_action':'client_managed'})
+              d=time.time()-t; h=waithit(k)
+              if h: k1.append(h-t); k2.append(d)
+              else: bad.append(brief(r))
+              t=time.time(); call('desktop_observe',{'include_image':False}); sem.append(time.time()-t)
+          show('DeskDive look (picture)',o); show('DeskDive look (no picture)',sem); show('DeskDive click to effect',k1); show('DeskDive click full reply',k2)
+          print('misses',len(bad)); print(bad[:2])
+          print(open('/proc/%d/status'%p.pid).read().split('VmHWM:')[1].split('\n')[0].strip(),'peak memory')
+          p.stdin.close(); app.kill(); print(open('err').read()[-1200:])
+          P
+          nproc; ./deskdive --version
+          xvfb-run -a -s "-screen 0 1280x800x24" dbus-run-session -- bash -c 'openbox & sleep 1; timeout 20 ./deskdive self-check 2>&1 | tail -25; timeout 150 python3 t.py'
