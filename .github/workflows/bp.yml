@@ -1,0 +1,11 @@
+name: bp
+on: workflow_dispatch
+jobs:
+  t:
+    runs-on: bp-ubuntu-latest-x64-2x
+    timeout-minutes: 6
+    steps:
+      - run: |
+          uname -a; nproc; free -g | sed -n 2p; df -h / | tail -1; lscpu | grep "Model name"
+          ls -l /dev/kvm || echo "no kvm"; docker --version; ls "$ANDROID_HOME" 2>/dev/null | head
+          time (for i in 1 2 3; do openssl speed -seconds 2 sha256 2>/dev/null | tail -1; done)
